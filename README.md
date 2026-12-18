@@ -1,0 +1,42 @@
+# agnetRL_SFT
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day01.ipynb)
+
+面向 **Colab Pro（L4 / A100）+ GitHub + Google Drive** 的 Agent SFT 微调自动化工程模板：代码由 GitHub 管理，模型缓存、断点 Checkpoint 与训练好的 LoRA 权重持久化在 Google Drive，彻底告别每次断连重跑。
+
+## 目录结构
+
+```text
+agnetRL_SFT/
+├── day01.ipynb                # Colab 一键入口（挂盘 / 拉代码 / 训练 / 直接推理）
+├── requirements.txt           # 依赖列表
+├── configs/
+│   └── sft_lora.yaml          # 模型、LoRA 与训练超参（支持 L4/A100 自动适配）
+├── data/
+│   └── agent_sft_sample.jsonl # 24 条 Agent 工具调用 + 思考链 SFT 示例数据
+└── src/
+    ├── data_utils.py          # ChatML 数据加载与格式化
+    ├── train_sft.py           # SFTTrainer 训练脚本（自动断点续训 + 防重复训练）
+    └── infer.py               # 推理、Base vs SFT 对比、LoRA 合并导出
+```
+
+## Google Drive 持久化目录
+
+已在你的 Google Drive 中建好 `MyDrive/agnetRL_SFT/`：
+
+```text
+MyDrive/agnetRL_SFT/
+├── checkpoints/   # 训练中间断点（Colab 断连后自动恢复）
+├── models/        # 最终保存的 LoRA Adapter（下次打开直接加载，无需重训）
+├── data/          # 较大的自定义数据集放这里（不占 GitHub 空间）
+└── hf_cache/      # Hugging Face 模型缓存（避免每次重下基座模型）
+```
+
+## 日常使用流程
+
+1. **首次训练**：在 Colab（选择 **L4** 或 **A100** GPU）打开 `day01.ipynb`，依次运行 **Step 1 → Step 5**。
+2. **下次打开直接用（不重训）**：只运行 **Step 1 → Step 2 → Step 5**，直接从 Drive 加载已保存的 LoRA 权重进行推理测试。
+3. **本地改代码同步到 Colab**：本地修改 `src/` 或 `configs/` 后 `git push`，Colab 里重新点一下 **Step 1** 自动 `git pull` 生效。
+4. **进阶升级 7B / 自定义数据**：
+   - 换 7B 模型：修改 `configs/sft_lora.yaml` 中的 `model_name: Qwen/Qwen2.5-7B-Instruct` 和新的 `run_name`（脚本会根据显存自动切换 4-bit QLoRA / bf16 LoRA）。
+   - 换自定义数据：将 `.jsonl`（每行 `{"messages": [...]}`）放到 Drive 的 `data/` 目录，再把 `dataset_path` 指向该路径即可。

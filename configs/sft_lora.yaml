@@ -1,0 +1,45 @@
+# SFT LoRA 训练配置文件（针对 Colab Pro L4 / A100 优化）
+run_name: qwen25_3b_agent_sft_v1
+
+# 模型配置：入门推荐 3B（下载快、L4/A100 几分钟跑完）；进阶可直接改为 Qwen/Qwen2.5-7B-Instruct
+model_name: Qwen/Qwen2.5-3B-Instruct
+
+# 量化模式：
+# - "auto": 显存 < 20GB 或 7B+ 模型在 < 32GB 显存上自动启用 4-bit QLoRA；否则使用原生 bf16 LoRA（速度更快、精度无损）
+# - true: 强制 4-bit QLoRA
+# - false: 强制 bf16/fp16 LoRA
+use_4bit: auto
+
+# 数据配置（支持本地 .jsonl/.json 或 Hugging Face 数据集名）
+dataset_path: data/agent_sft_sample.jsonl
+eval_ratio: 0.1
+max_seq_length: 2048
+
+# LoRA 参数
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+# 训练超参
+training:
+  num_train_epochs: 4
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 4
+  learning_rate: 2.0e-4
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.08
+  weight_decay: 0.01
+  logging_steps: 1
+  save_steps: 10
+  save_total_limit: 2
+  gradient_checkpointing: true
+  seed: 42

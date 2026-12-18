@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Jupyter / Colab
+.ipynb_checkpoints/
+
+# Large ML artifacts (keep in Google Drive or HF Hub, never push to GitHub)
+outputs/
+checkpoints/
+models/
+hf_cache/
+wandb/
+logs/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.gguf
+*.parquet
+
+# Secrets & OS
+.env
+.env.local
+.DS_Store
+Thumbs.db
