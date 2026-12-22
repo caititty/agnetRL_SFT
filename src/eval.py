@@ -141,7 +141,7 @@ def parse_tool_calls(text: str) -> tuple[List[Dict[str, Any]], bool]:
 
 
 @torch.inference_mode()
-def run_case(model, tokenizer, prompt: str, max_new_tokens: int = 256) -> str:
+def run_case(model, tokenizer, prompt: str, max_new_tokens: int = 1024) -> str:
     messages = [
         {"role": "system", "content": EVAL_SYSTEM},
         {"role": "user", "content": prompt},
@@ -163,7 +163,24 @@ def run_case(model, tokenizer, prompt: str, max_new_tokens: int = 256) -> str:
     return tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
 
 
-def evaluate_model(model, tokenizer, label: str, verbose: bool = True) -> Dict[str, Any]:
+def _format_preview(out: str) -> str:
+    """Show final response after </think> if present so tool calls aren't hidden by long thoughts."""
+    if "</think>" in out:
+        think_part, final_part = out.split("</think>", 1)
+        think_len = len(think_part.replace("<think>", "").strip())
+        return f"[<think> {think_len} chars] {final_part.strip().replace(chr(10), ' ')[:260]}"
+    if "<think>" in out:
+        return f"[TRUNCATED inside <think> ({len(out)} chars)] {out.replace(chr(10), ' ')[:220]}"
+    return out.replace(chr(10), " ")[:260]
+
+
+def evaluate_model(
+    model,
+    tokenizer,
+    label: str,
+    max_new_tokens: int = 1024,
+    verbose: bool = True,
+) -> Dict[str, Any]:
     tool_total = 0
     tool_name_ok = 0
     tool_args_ok = 0
@@ -173,7 +190,7 @@ def evaluate_model(model, tokenizer, label: str, verbose: bool = True) -> Dict[s
 
     details = []
     for case in EVAL_CASES:
-        out = run_case(model, tokenizer, case["prompt"])
+        out = run_case(model, tokenizer, case["prompt"], max_new_tokens=max_new_tokens)
         calls, valid_json = parse_tool_calls(out)
         if valid_json:
             json_ok += 1
@@ -206,7 +223,7 @@ def evaluate_model(model, tokenizer, label: str, verbose: bool = True) -> Dict[s
         if verbose:
             mark = "PASS" if passed else "FAIL"
             print(f"[{label}][{mark}] {case['id']} | Q: {case['prompt']}")
-            print(f"    -> {out.replace(chr(10), ' ')[:240]}")
+            print(f"    -> {_format_preview(out)}")
 
     summary = {
         "label": label,
@@ -224,6 +241,7 @@ def main() -> None:
     parser.add_argument("--model", type=str, default="Qwen/Qwen2.5-7B-Instruct")
     parser.add_argument("--adapter", type=str, required=True, help="Path to saved LoRA adapter")
     parser.add_argument("--compare", action="store_true", help="Evaluate both Base and SFT")
+    parser.add_argument("--max-new-tokens", type=int, default=1024, help="Max generation tokens (use >=1024 for <think> models)")
     parser.add_argument("--load-in-4bit", action="store_true", help="Load base model in 4-bit (recommended for 7B on L4/T4)")
     args = parser.parse_args()
 
@@ -233,10 +251,10 @@ def main() -> None:
     if args.compare:
         print("\n" + "=" * 72 + "\n>>> 正在评测：微调前 Base 模型\n" + "=" * 72)
         with model.disable_adapter():
-            results.append(evaluate_model(model, tokenizer, "BASE"))
+            results.append(evaluate_model(model, tokenizer, "BASE", max_new_tokens=args.max_new_tokens))
 
     print("\n" + "=" * 72 + "\n>>> 正在评测：微调后 SFT 模型\n" + "=" * 72)
-    results.append(evaluate_model(model, tokenizer, "SFT"))
+    results.append(evaluate_model(model, tokenizer, "SFT", max_new_tokens=args.max_new_tokens))
 
     print("\n" + "=" * 72)
     print(f"{'模型':<8} | {'JSON合法':<10} | {'工具准确':<10} | {'参数准确':<10} | {'防幻觉':<10} | {'总通过'}")
