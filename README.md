@@ -2,6 +2,7 @@
 
 - **Day 01（3B 入门跑通）**：[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day01.ipynb)
 - **Day 02（7B + 5k 真实数据混训 + Assistant-Only Loss + 自动评测）**：[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day02_7b_mix_sft.ipynb)
+- **Day 03（`nvidia/When2Call` Agent GRPO 强化学习：SFT → RL 闭环）**：[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day03_grpo_rl.ipynb)
 
 面向 **Colab Pro（L4 / A100）+ GitHub + Google Drive** 的 Agent SFT 微调自动化工程模板：代码由 GitHub 管理，模型缓存、断点 Checkpoint 与训练好的 LoRA 权重持久化在 Google Drive，彻底告别每次断连重跑。
 
