@@ -1,4 +1,4 @@
-"""SFT (LoRA / QLoRA) training entrypoint with Google Drive checkpointing & auto-resume."""
+"""SFT (LoRA / QLoRA) training entrypoint with Google Drive checkpointing, auto-resume & Assistant-Only Loss."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ from typing import Any, Dict
 import torch
 import yaml
 from peft import LoraConfig
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, DataCollatorForSeq2Seq
 from trl import SFTConfig, SFTTrainer
 
-from src.data_utils import load_sft_datasets
+from src.data_utils import load_sft_datasets_from_config
 
 
 def detect_hardware(model_name: str, use_4bit_setting: Any) -> Dict[str, Any]:
@@ -70,6 +70,7 @@ def build_sft_config(
     hw: Dict[str, Any],
     checkpoint_dir: Path,
     has_eval: bool,
+    pretokenized: bool,
 ) -> SFTConfig:
     """Build SFTConfig compatible across TRL 0.12+ versions."""
     tcfg = cfg["training"]
@@ -79,6 +80,7 @@ def build_sft_config(
         "output_dir": str(checkpoint_dir),
         "num_train_epochs": tcfg.get("num_train_epochs", 3),
         "per_device_train_batch_size": tcfg.get("per_device_train_batch_size", 2),
+        "per_device_eval_batch_size": tcfg.get("per_device_eval_batch_size", 2),
         "gradient_accumulation_steps": tcfg.get("gradient_accumulation_steps", 4),
         "learning_rate": float(tcfg.get("learning_rate", 2e-4)),
         "lr_scheduler_type": tcfg.get("lr_scheduler_type", "cosine"),
@@ -99,25 +101,38 @@ def build_sft_config(
     if kwargs["gradient_checkpointing"] and "gradient_checkpointing_kwargs" in sig_params:
         kwargs["gradient_checkpointing_kwargs"] = {"use_reentrant": False}
 
-    # TRL version compatibility for sequence length & text field
     max_len = int(cfg.get("max_seq_length", 2048))
     if "max_length" in sig_params:
         kwargs["max_length"] = max_len
     elif "max_seq_length" in sig_params:
         kwargs["max_seq_length"] = max_len
 
-    if "dataset_text_field" in sig_params:
-        kwargs["dataset_text_field"] = "text"
+    if pretokenized:
+        if "dataset_kwargs" in sig_params:
+            kwargs["dataset_kwargs"] = {"skip_prepare_dataset": True}
+        if "remove_unused_columns" in sig_params:
+            kwargs["remove_unused_columns"] = False
+    else:
+        if "dataset_text_field" in sig_params:
+            kwargs["dataset_text_field"] = "text"
 
     if has_eval:
         if "eval_strategy" in sig_params:
-            kwargs["eval_strategy"] = "epoch"
+            kwargs["eval_strategy"] = "steps" if int(tcfg.get("save_steps", 10)) >= 50 else "epoch"
+            if kwargs["eval_strategy"] == "steps" and "eval_steps" in sig_params:
+                kwargs["eval_steps"] = int(tcfg.get("save_steps", 50))
         elif "evaluation_strategy" in sig_params:
             kwargs["evaluation_strategy"] = "epoch"
 
-    # Drop any unexpected keys safely
     filtered = {k: v for k, v in kwargs.items() if k in sig_params}
     return SFTConfig(**filtered)
+
+
+def _dtype_kwarg(dtype: torch.dtype) -> Dict[str, Any]:
+    sig = inspect.signature(AutoModelForCausalLM.from_pretrained).parameters
+    if "dtype" in sig:
+        return {"dtype": dtype}
+    return {"torch_dtype": dtype}
 
 
 def train(config_path: str, drive_dir: str, force: bool = False) -> Path:
@@ -139,27 +154,24 @@ def train(config_path: str, drive_dir: str, force: bool = False) -> Path:
         return final_model_dir
 
     hw = detect_hardware(model_name, cfg.get("use_4bit", "auto"))
-    print("=" * 60)
+    print("=" * 64)
     print(f"Run Name   : {run_name}")
     print(f"Base Model : {model_name}")
-    print(f"GPU        : {hw['gpu_name']} ({hw['vram_gb']} GB VRAM)")
+    print(f"GPU        : {hw['gpu_name']} (CC {hw['compute_capability']}, {hw['vram_gb']} GB VRAM)")
     print(f"Precision  : {'bf16' if hw['bf16'] else 'fp16'} | 4-bit QLoRA: {hw['use_4bit']}")
+    print(f"Loss Mode  : {'Assistant-Only' if cfg.get('assistant_only_loss') else 'Full-Sequence'}")
     print(f"Checkpoints: {checkpoint_dir}")
     print(f"Final LoRA : {final_model_dir}")
-    print("=" * 60)
+    print("=" * 64)
 
     tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "right"
 
-    train_ds, eval_ds = load_sft_datasets(
-        dataset_path=cfg["dataset_path"],
-        tokenizer=tokenizer,
-        eval_ratio=float(cfg.get("eval_ratio", 0.1)),
-        seed=int(cfg["training"].get("seed", 42)),
-    )
-    print(f"Loaded dataset -> train: {len(train_ds)}, eval: {len(eval_ds) if eval_ds else 0}")
+    train_ds, eval_ds = load_sft_datasets_from_config(cfg, tokenizer, drive_dir)
+    pretokenized = "input_ids" in train_ds.column_names and "labels" in train_ds.column_names
+    print(f"Loaded dataset -> train: {len(train_ds)}, eval: {len(eval_ds) if eval_ds else 0}, pretokenized={pretokenized}")
 
     model_kwargs: Dict[str, Any] = {
         "device_map": "auto",
@@ -174,7 +186,7 @@ def train(config_path: str, drive_dir: str, force: bool = False) -> Path:
             bnb_4bit_use_double_quant=True,
         )
     else:
-        model_kwargs["torch_dtype"] = hw["torch_dtype"]
+        model_kwargs.update(_dtype_kwarg(hw["torch_dtype"]))
 
     model = AutoModelForCausalLM.from_pretrained(model_name, **model_kwargs)
     model.config.use_cache = False
@@ -192,7 +204,13 @@ def train(config_path: str, drive_dir: str, force: bool = False) -> Path:
         task_type="CAUSAL_LM",
     )
 
-    sft_config = build_sft_config(cfg, hw, checkpoint_dir, has_eval=eval_ds is not None)
+    sft_config = build_sft_config(
+        cfg,
+        hw,
+        checkpoint_dir,
+        has_eval=eval_ds is not None,
+        pretokenized=pretokenized,
+    )
 
     trainer_sig = set(inspect.signature(SFTTrainer.__init__).parameters.keys())
     trainer_kwargs: Dict[str, Any] = {
@@ -207,7 +225,14 @@ def train(config_path: str, drive_dir: str, force: bool = False) -> Path:
     elif "tokenizer" in trainer_sig:
         trainer_kwargs["tokenizer"] = tokenizer
 
-    if "dataset_text_field" in trainer_sig and not hasattr(sft_config, "dataset_text_field"):
+    if pretokenized:
+        trainer_kwargs["data_collator"] = DataCollatorForSeq2Seq(
+            tokenizer=tokenizer,
+            padding=True,
+            pad_to_multiple_of=8,
+            label_pad_token_id=-100,
+        )
+    elif "dataset_text_field" in trainer_sig and not hasattr(sft_config, "dataset_text_field"):
         trainer_kwargs["dataset_text_field"] = "text"
 
     trainer = SFTTrainer(**trainer_kwargs)
@@ -224,13 +249,13 @@ def train(config_path: str, drive_dir: str, force: bool = False) -> Path:
     trainer.model.save_pretrained(str(final_model_dir))
     tokenizer.save_pretrained(str(final_model_dir))
 
-    # Save config & metrics snapshot for reproducibility
     with open(final_model_dir / "sft_config_snapshot.yaml", "w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
 
     metrics = dict(train_result.metrics)
     metrics["gpu_name"] = hw["gpu_name"]
     metrics["use_4bit"] = hw["use_4bit"]
+    metrics["assistant_only_loss"] = bool(cfg.get("assistant_only_loss", False))
     with open(final_model_dir / "train_metrics.json", "w", encoding="utf-8") as f:
         json.dump(metrics, f, ensure_ascii=False, indent=2)
 

@@ -1,6 +1,7 @@
 # agnetRL_SFT
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day01.ipynb)
+- **Day 01（3B 入门跑通）**：[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day01.ipynb)
+- **Day 02（7B + 5k 真实数据混训 + Assistant-Only Loss + 自动评测）**：[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day02_7b_mix_sft.ipynb)
 
 面向 **Colab Pro（L4 / A100）+ GitHub + Google Drive** 的 Agent SFT 微调自动化工程模板：代码由 GitHub 管理，模型缓存、断点 Checkpoint 与训练好的 LoRA 权重持久化在 Google Drive，彻底告别每次断连重跑。
 
@@ -8,15 +9,18 @@
 
 ```text
 agnetRL_SFT/
-├── day01.ipynb                # Colab 一键入口（挂盘 / 拉代码 / 训练 / 直接推理）
+├── day01.ipynb                # Day 01：3B 入门全流程（24 条样例）
+├── day02_7b_mix_sft.ipynb     # Day 02：7B 真实混训（hcnote + ToolMind 共 5,000 条）
 ├── requirements.txt           # 依赖列表
 ├── configs/
-│   └── sft_lora.yaml          # 模型、LoRA 与训练超参（支持 L4/A100 自动适配）
+│   ├── sft_lora.yaml          # Day 01：Qwen2.5-3B-Instruct 配置
+│   └── sft_7b_mix_5k.yaml     # Day 02：Qwen2.5-7B-Instruct + 5k 混训 + Assistant-Only Loss
 ├── data/
 │   └── agent_sft_sample.jsonl # 24 条 Agent 工具调用 + 思考链 SFT 示例数据
 └── src/
-    ├── data_utils.py          # ChatML 数据加载与格式化
+    ├── data_utils.py          # 多数据源流式混合、Qwen2.5 模板归一化、Assistant-Only Mask
     ├── train_sft.py           # SFTTrainer 训练脚本（自动断点续训 + 防重复训练）
+    ├── eval.py                # 自动化 Agent 评测打分（JSON/工具/参数/防幻觉）
     └── infer.py               # 推理、Base vs SFT 对比、LoRA 合并导出
 ```
 
