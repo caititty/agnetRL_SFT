@@ -2,9 +2,9 @@
 
 - **Day 01（3B 入门跑通）**：[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day01.ipynb)
 - **Day 02（7B + 5k 真实数据混训 + Assistant-Only Loss + 自动评测）**：[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day02_7b_mix_sft.ipynb)
-- **Day 03（`nvidia/When2Call` Agent GRPO 强化学习：SFT → RL 闭环）**：[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day03_grpo_rl.ipynb)
+- **Day 03（手写纯 PyTorch DAPO / Dr.GRPO · `nvidia/When2Call` SFT → RL 闭环）**：[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/caititty/agnetRL_SFT/blob/main/day03_grpo_rl.ipynb)
 
-面向 **Colab Pro（L4 / A100）+ GitHub + Google Drive** 的 Agent SFT 微调自动化工程模板：代码由 GitHub 管理，模型缓存、断点 Checkpoint 与训练好的 LoRA 权重持久化在 Google Drive，彻底告别每次断连重跑。
+面向 **Colab Pro（L4 / A100）+ GitHub + Google Drive** 的 Agent 后训练（SFT + DAPO/GRPO）自动化工程：代码由 GitHub 管理，数据集缓存、断点 Checkpoint、训练曲线与 LoRA 权重持久化在 Google Drive，彻底告别每次断连重跑。
 
 ## 目录结构
 
@@ -12,16 +12,23 @@
 agnetRL_SFT/
 ├── day01.ipynb                # Day 01：3B 入门全流程（24 条样例）
 ├── day02_7b_mix_sft.ipynb     # Day 02：7B 真实混训（hcnote + ToolMind 共 5,000 条）
+├── day03_grpo_rl.ipynb        # Day 03：手写纯 PyTorch DAPO / Dr.GRPO（nvidia/When2Call）
 ├── requirements.txt           # 依赖列表
 ├── configs/
 │   ├── sft_lora.yaml          # Day 01：Qwen2.5-3B-Instruct 配置
-│   └── sft_7b_mix_5k.yaml     # Day 02：Qwen2.5-7B-Instruct + 5k 混训 + Assistant-Only Loss
+│   ├── sft_7b_mix_5k.yaml     # Day 02：Qwen2.5-7B-Instruct + 5k 混训 + Assistant-Only Loss
+│   ├── dapo_7b_when2call.yaml # Day 03：纯 PyTorch DAPO / Dr.GRPO 配置（Clip-Higher + 动态采样）
+│   └── grpo_7b_when2call.yaml # Day 03（可选消融）：标准 TRL GRPO 基线配置
 ├── data/
 │   └── agent_sft_sample.jsonl # 24 条 Agent 工具调用 + 思考链 SFT 示例数据
 └── src/
     ├── data_utils.py          # 多数据源流式混合、Qwen2.5 模板归一化、Assistant-Only Mask
-    ├── train_sft.py           # SFTTrainer 训练脚本（自动断点续训 + 防重复训练）
+    ├── train_sft.py           # SFTTrainer 训练脚本（自动断点续训 + A100 自动加速）
+    ├── grpo_rewards.py        # 4 维可验证规则奖励函数（RLVR）
+    ├── train_dapo_custom.py   # 手写纯 PyTorch DAPO / Dr.GRPO 引擎（脱离 TRL 黑盒）
+    ├── train_grpo.py          # 标准 TRL GRPO 基线脚本（便于消融对比）
     ├── eval.py                # 自动化 Agent 评测打分（JSON/工具/参数/防幻觉）
+    ├── eval_when2call.py      # nvidia/When2Call 留出测试集评测（SFT vs SFT+DAPO/GRPO）
     └── infer.py               # 推理、Base vs SFT 对比、LoRA 合并导出
 ```
 

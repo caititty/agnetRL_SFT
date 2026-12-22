@@ -1,0 +1,56 @@
+# Day 03：手写纯 PyTorch DAPO / Dr.GRPO 训练配置（基于 nvidia/When2Call）
+# 相比标准 TRL GRPO 的 4 项算法级改进：
+# 1. Clip-Higher 非对称裁剪 (clip_low=0.2, clip_high=0.28)，缓解熵崩、鼓励探索
+# 2. Dynamic Sampling 自动跳过组内奖励方差为 0 的无效组，减少无效反向传播
+# 3. Dr.GRPO 无偏优势估计 (rewards - mean，可选切回 "grpo" 做消融对照)
+# 4. Token-Level 全局平均损失，消除长短回答的长度偏置（抑制 Overthinking）
+run_name: qwen25_7b_when2call_dapo
+
+model_name: Qwen/Qwen2.5-7B-Instruct
+# 自动从 Google Drive 加载 Day 02 SFT LoRA 权重作为初始策略与 KL 参考策略
+sft_adapter_relpath: models/qwen25_7b_agent_mix_5k
+
+dataset:
+  name: nvidia/When2Call
+  config: train_pref
+  split: train
+  max_samples: 240           # 120 调工具 + 120 追问/拒答（约 50~60 步，A100 约 20~25 分钟）
+  balance_tool_ratio: 0.5
+  cache_relpath: data/when2call_dapo_240.jsonl
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+grpo:
+  num_train_epochs: 1
+  num_generations: 4         # 每题采样 G=4 条轨迹
+  micro_batch_size: 2        # 每次前向/反向处理的轨迹数（A100 40GB 显存稳在 ~26GB）
+  grad_accum_groups: 4       # 每累积 4 个有效组做一次参数更新
+  inner_epochs: 2            # 每组 rollout 更新 2 轮，真正激活 Clip-Higher 非对称裁剪
+  max_prompt_length: 1280
+  max_completion_length: 384
+  learning_rate: 1.0e-5
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  # DAPO / Dr.GRPO 算法超参
+  advantage_mode: dr_grpo    # "dr_grpo"（无偏，去 std 除法）或 "grpo"（标准归一化，便于消融实验）
+  clip_low: 0.20             # 非对称裁剪下界
+  clip_high: 0.28            # Clip-Higher 上界（高于 0.20 鼓励低概率好动作探索）
+  beta: 0.04                 # Schulman k3 KL 散度惩罚系数
+  dynamic_sampling: true     # 自动过滤组内奖励完全相同（Advantage 全为 0）的无效组
+  temperature: 0.8
+  top_p: 0.95
+  logging_steps: 2
+  save_steps: 15
+  seed: 42
