@@ -26,7 +26,12 @@ DEFAULT_TEST_PROMPTS = [
 
 
 def load_model_and_tokenizer(model_name: str, adapter_dir: Optional[str] = None):
-    dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
+    has_native_bf16 = (
+        torch.cuda.is_available()
+        and torch.cuda.get_device_capability(0)[0] >= 8
+        and torch.cuda.is_bf16_supported()
+    )
+    dtype = torch.bfloat16 if has_native_bf16 else torch.float16
     tokenizer = AutoTokenizer.from_pretrained(adapter_dir or model_name, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token

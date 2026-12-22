@@ -27,7 +27,10 @@ def detect_hardware(model_name: str, use_4bit_setting: Any) -> Dict[str, Any]:
     gpu_name = torch.cuda.get_device_name(0)
     props = torch.cuda.get_device_properties(0)
     vram_gb = props.total_memory / (1024**3)
-    bf16_supported = torch.cuda.is_bf16_supported()
+    major, minor = torch.cuda.get_device_capability(0)
+    # PyTorch 2.5+ is_bf16_supported() returns True via emulation on T4 (CC 7.5),
+    # but native bf16 GEMM (addmm) requires Compute Capability >= 8.0 (L4/A100/H100).
+    bf16_supported = (major >= 8) and torch.cuda.is_bf16_supported()
 
     if isinstance(use_4bit_setting, str) and use_4bit_setting.lower() == "auto":
         is_large_model = any(tag in model_name.lower() for tag in ["7b", "8b", "14b", "32b"])
@@ -38,6 +41,7 @@ def detect_hardware(model_name: str, use_4bit_setting: Any) -> Dict[str, Any]:
     return {
         "gpu_name": gpu_name,
         "vram_gb": round(vram_gb, 1),
+        "compute_capability": f"{major}.{minor}",
         "bf16": bf16_supported,
         "fp16": not bf16_supported,
         "use_4bit": use_4bit,
