@@ -42,10 +42,58 @@ def detect_hardware(model_name: str, use_4bit_setting: Any) -> Dict[str, Any]:
         "gpu_name": gpu_name,
         "vram_gb": round(vram_gb, 1),
         "compute_capability": f"{major}.{minor}",
+        "cc_major": major,
         "bf16": bf16_supported,
         "fp16": not bf16_supported,
+        "tf32": major >= 8,
         "use_4bit": use_4bit,
         "torch_dtype": torch.bfloat16 if bf16_supported else torch.float16,
+    }
+
+
+def resolve_runtime_speed_settings(cfg: Dict[str, Any], hw: Dict[str, Any]) -> Dict[str, Any]:
+    """Auto-accelerate training on A100/H100 while keeping L4/T4 OOM-safe and Effective BS invariant."""
+    tcfg = cfg["training"]
+    bs = int(tcfg.get("per_device_train_batch_size", 2))
+    accum = int(tcfg.get("gradient_accumulation_steps", 4))
+    gc_setting = tcfg.get("gradient_checkpointing", "auto")
+    group_by_len = bool(tcfg.get("group_by_length", True))
+
+    model_lower = cfg["model_name"].lower()
+    is_7b_plus = any(tag in model_lower for tag in ["7b", "8b", "14b", "32b"])
+    vram = hw["vram_gb"]
+
+    # Resolve gradient_checkpointing and micro-batch size safely by VRAM tier
+    if isinstance(gc_setting, str) and gc_setting.lower() == "auto":
+        if vram >= 70.0:
+            # A100 80GB / H100 80GB: disable grad checkpointing & double micro-batch while keeping effective BS fixed
+            grad_ckpt = False
+            if accum >= 2 and accum % 2 == 0:
+                bs *= 2
+                accum //= 2
+        elif vram >= 38.0:
+            # A100 40GB: safe to disable grad checkpointing for <=3B (with 2x micro-batch) or 7B (at bs<=2)
+            if not is_7b_plus:
+                grad_ckpt = False
+                if accum >= 2 and accum % 2 == 0:
+                    bs *= 2
+                    accum //= 2
+            else:
+                grad_ckpt = bs > 2
+        else:
+            # L4 24GB / T4 15GB: keep grad checkpointing on to avoid OOM
+            grad_ckpt = True
+    else:
+        grad_ckpt = bool(gc_setting)
+
+    return {
+        "per_device_train_batch_size": bs,
+        "gradient_accumulation_steps": accum,
+        "gradient_checkpointing": grad_ckpt,
+        "tf32": bool(hw.get("tf32", False)),
+        "group_by_length": group_by_len,
+        "dataloader_num_workers": 2 if vram >= 20.0 else 0,
+        "dataloader_pin_memory": True,
     }
 
 
@@ -68,6 +116,7 @@ def find_latest_checkpoint(checkpoint_dir: Path) -> str | None:
 def build_sft_config(
     cfg: Dict[str, Any],
     hw: Dict[str, Any],
+    speed: Dict[str, Any],
     checkpoint_dir: Path,
     has_eval: bool,
     pretokenized: bool,
@@ -79,9 +128,9 @@ def build_sft_config(
     kwargs: Dict[str, Any] = {
         "output_dir": str(checkpoint_dir),
         "num_train_epochs": tcfg.get("num_train_epochs", 3),
-        "per_device_train_batch_size": tcfg.get("per_device_train_batch_size", 2),
-        "per_device_eval_batch_size": tcfg.get("per_device_eval_batch_size", 2),
-        "gradient_accumulation_steps": tcfg.get("gradient_accumulation_steps", 4),
+        "per_device_train_batch_size": speed["per_device_train_batch_size"],
+        "per_device_eval_batch_size": max(int(tcfg.get("per_device_eval_batch_size", 2)), speed["per_device_train_batch_size"]),
+        "gradient_accumulation_steps": speed["gradient_accumulation_steps"],
         "learning_rate": float(tcfg.get("learning_rate", 2e-4)),
         "lr_scheduler_type": tcfg.get("lr_scheduler_type", "cosine"),
         "warmup_ratio": float(tcfg.get("warmup_ratio", 0.05)),
@@ -92,7 +141,11 @@ def build_sft_config(
         "save_total_limit": int(tcfg.get("save_total_limit", 2)),
         "bf16": hw["bf16"],
         "fp16": hw["fp16"],
-        "gradient_checkpointing": bool(tcfg.get("gradient_checkpointing", True)),
+        "tf32": speed["tf32"],
+        "gradient_checkpointing": speed["gradient_checkpointing"],
+        "group_by_length": speed["group_by_length"],
+        "dataloader_num_workers": speed["dataloader_num_workers"],
+        "dataloader_pin_memory": speed["dataloader_pin_memory"],
         "optim": "paged_adamw_8bit" if hw["use_4bit"] else "adamw_torch",
         "report_to": "none",
         "seed": int(tcfg.get("seed", 42)),
@@ -154,11 +207,20 @@ def train(config_path: str, drive_dir: str, force: bool = False) -> Path:
         return final_model_dir
 
     hw = detect_hardware(model_name, cfg.get("use_4bit", "auto"))
+    speed = resolve_runtime_speed_settings(cfg, hw)
+    if speed["tf32"]:
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+
     print("=" * 64)
     print(f"Run Name   : {run_name}")
     print(f"Base Model : {model_name}")
     print(f"GPU        : {hw['gpu_name']} (CC {hw['compute_capability']}, {hw['vram_gb']} GB VRAM)")
-    print(f"Precision  : {'bf16' if hw['bf16'] else 'fp16'} | 4-bit QLoRA: {hw['use_4bit']}")
+    print(f"Precision  : {'bf16' if hw['bf16'] else 'fp16'} | 4-bit QLoRA: {hw['use_4bit']} | TF32: {speed['tf32']}")
+    print(
+        f"Auto-Speed : bs={speed['per_device_train_batch_size']} x accum={speed['gradient_accumulation_steps']} | "
+        f"grad_ckpt={speed['gradient_checkpointing']} | group_by_length={speed['group_by_length']}"
+    )
     print(f"Loss Mode  : {'Assistant-Only' if cfg.get('assistant_only_loss') else 'Full-Sequence'}")
     print(f"Checkpoints: {checkpoint_dir}")
     print(f"Final LoRA : {final_model_dir}")
@@ -207,6 +269,7 @@ def train(config_path: str, drive_dir: str, force: bool = False) -> Path:
     sft_config = build_sft_config(
         cfg,
         hw,
+        speed,
         checkpoint_dir,
         has_eval=eval_ds is not None,
         pretokenized=pretokenized,

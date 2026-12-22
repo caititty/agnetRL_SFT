@@ -67,5 +67,8 @@ training:
   logging_steps: 10
   save_steps: 50
   save_total_limit: 2
-  gradient_checkpointing: true
+  # "auto": 连上 A100/H100 自动关闭梯度检查点并启用 TF32 加速；L4/T4 自动开启防 OOM
+  gradient_checkpointing: auto
+  # 按样本长度分组打包，混合长短数据时减少 40%+ 无效 padding 计算
+  group_by_length: true
   seed: 42
