@@ -28,9 +28,10 @@ agnetRL_SFT/
 MyDrive/agnetRL_SFT/
 ├── checkpoints/   # 训练中间断点（Colab 断连后自动恢复）
 ├── models/        # 最终保存的 LoRA Adapter（下次打开直接加载，无需重训）
-├── data/          # 较大的自定义数据集放这里（不占 GitHub 空间）
-└── hf_cache/      # Hugging Face 模型缓存（避免每次重下基座模型）
+└── data/          # 较大的自定义数据集放这里（不占 GitHub 空间）
 ```
+
+> 基座模型默认缓存在 Colab 本地高速 NVMe SSD（3B 模型下载约 25 秒，避免 Google Drive FUSE 对 HF 符号链接与 `safetensors` mmap 造成损坏）。
 
 ## 日常使用流程
 
