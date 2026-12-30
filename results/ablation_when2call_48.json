@@ -1,0 +1,46 @@
+[
+  {
+    "model": "BASE-7B",
+    "decision_ok": 24,
+    "total": 48,
+    "decision_acc_pct": 50.0,
+    "decision_acc": "24/48 (50.0%)",
+    "tool_name_acc": "15/16 (93.8%)",
+    "anti_hallucination": "9/32 (28.1%)",
+    "avg_think_chars": "0 chars",
+    "avg_output_chars": "167 chars"
+  },
+  {
+    "model": "SFT-7B",
+    "decision_ok": 31,
+    "total": 48,
+    "decision_acc_pct": 64.6,
+    "decision_acc": "31/48 (64.6%)",
+    "tool_name_acc": "12/16 (75.0%)",
+    "anti_hallucination": "19/32 (59.4%)",
+    "avg_think_chars": "934 chars",
+    "avg_output_chars": "1061 chars"
+  },
+  {
+    "model": "TRL-GRPO",
+    "decision_ok": 36,
+    "total": 48,
+    "decision_acc_pct": 75.0,
+    "decision_acc": "36/48 (75.0%)",
+    "tool_name_acc": "14/16 (87.5%)",
+    "anti_hallucination": "22/32 (68.8%)",
+    "avg_think_chars": "566 chars",
+    "avg_output_chars": "824 chars"
+  },
+  {
+    "model": "DAPO-DrGRPO",
+    "decision_ok": 41,
+    "total": 48,
+    "decision_acc_pct": 85.4,
+    "decision_acc": "41/48 (85.4%)",
+    "tool_name_acc": "13/16 (81.2%)",
+    "anti_hallucination": "27/32 (84.4%)",
+    "avg_think_chars": "387 chars",
+    "avg_output_chars": "584 chars"
+  }
+]

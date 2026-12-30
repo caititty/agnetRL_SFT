@@ -6,6 +6,23 @@
 
 面向 **Colab Pro（L4 / A100）+ GitHub + Google Drive** 的 Agent 后训练（SFT + DAPO/GRPO）自动化工程：代码由 GitHub 管理，数据集缓存、断点 Checkpoint、训练曲线与 LoRA 权重持久化在 Google Drive，彻底告别每次断连重跑。
 
+## 实验消融结果（`nvidia/When2Call test/mcq` 48 题均衡留出集）
+
+在 `Qwen/Qwen2.5-7B-Instruct` 上完成 **SFT 冷启动 → 标准 TRL GRPO → 手写纯 PyTorch DAPO/Dr.GRPO** 四方消融对比（所有实验均在单卡 L4 / A100 可复现，原始结果见 [results/ablation_when2call_48.json](results/ablation_when2call_48.json)）：
+
+| 模型阶段 | 调用决策准确率 (48题) | 工具名准确率 (16题) | 防幻觉不乱调 (32题) | 平均 `<think>` 长度 | 平均总输出长度 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **BASE-7B** | 24/48 (50.0%) | **15/16 (93.8%)** | 9/32 (28.1%) | 0 chars | 167 chars |
+| **SFT-7B** (5k 混训 + Assistant-Only Loss) | 31/48 (64.6%) | 12/16 (75.0%) | 19/32 (59.4%) | 934 chars | 1061 chars |
+| **SFT + TRL-GRPO** (4维 RLVR 规则奖励) | 36/48 (75.0%) | 14/16 (87.5%) | 22/32 (68.8%) | 566 chars | 824 chars |
+| **SFT + 手写 DAPO/Dr.GRPO** (Clip-Higher + 动态采样 + Token-Level Loss) | **41/48 (85.4%)** | 13/16 (81.2%) | **27/32 (84.4%)** | **387 chars (-58.6%)** | **584 chars (-45.0%)** |
+
+> 关键发现：
+> - 手写纯 PyTorch DAPO/Dr.GRPO 相比 BASE-7B 决策准确率 **+35.4%**、防幻觉率 **+56.3%**；相比标准 TRL-GRPO 决策准确率再涨 **+10.4%**、防幻觉率再涨 **+15.6%**、`<think>` 思考冗余再压缩 **31.6%**（相对 SFT 压缩 **58.6%**）；
+> - 训练全程开启 Dynamic Sampling 自动跳过 `34/240 (14.2%)` 零优势无效组，在同款 L4 GPU 上耗时比 TRL-GRPO 缩短 **22.4%**（97.7 min vs 125.8 min），且策略熵稳定在 `0.43 ~ 0.46` 无熵崩。
+
+![DAPO Training Curves](results/dapo_curves.png)
+
 ## 目录结构
 
 ```text
